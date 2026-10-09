@@ -124,6 +124,38 @@ describe("actualizar_rifa", () => {
     expect(await blessedFlagged(other.raffle.id)).toEqual([10, 11]);
   });
 
+  describe("blessed numbers that are already taken", () => {
+    async function takeBlessed(org: TestOrg, raffle: TestRaffle, estado: "reservado" | "vendido") {
+      await seedNumeros(admin, raffle);
+      const first = await admin.rpc("actualizar_rifa", validArgs(org, raffle, { p_numeros_bendecidos: [1, 2, 3] }));
+      expect(first.error).toBeNull();
+      await admin.from("numeros").update({ estado }).eq("raffle_id", raffle.id).eq("numero", 2);
+    }
+
+    for (const estado of ["reservado", "vendido"] as const) {
+      it(`rejects removing a blessed number that is ${estado}`, async () => {
+        const { org, raffle } = await setup(`config-blessed-locked-${estado}`);
+        await takeBlessed(org, raffle, estado);
+
+        const { error } = await admin.rpc("actualizar_rifa", validArgs(org, raffle, { p_numeros_bendecidos: [1, 3] }));
+        expect(error?.message).toMatch(/bendecido/i);
+
+        const { data: row } = await admin.from("raffles").select("numeros_bendecidos").eq("id", raffle.id).single();
+        expect(row!.numeros_bendecidos).toEqual([1, 2, 3]);
+        expect(await blessedFlagged(raffle.id)).toEqual([1, 2, 3]);
+      });
+    }
+
+    it("still allows editing the other blessed numbers while keeping the taken one", async () => {
+      const { org, raffle } = await setup("config-blessed-locked-keep");
+      await takeBlessed(org, raffle, "vendido");
+
+      const { error } = await admin.rpc("actualizar_rifa", validArgs(org, raffle, { p_numeros_bendecidos: [2, 5] }));
+      expect(error).toBeNull();
+      expect(await blessedFlagged(raffle.id)).toEqual([2, 5]);
+    });
+  });
+
   it("never changes max_numero -- it isn't even a parameter", async () => {
     const { org, raffle } = await setup("config-max-numero-frozen");
 
