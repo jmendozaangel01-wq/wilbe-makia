@@ -136,7 +136,7 @@ export async function updateRaffleConfig(_prev: RaffleConfigState, formData: For
   const [raffleResult, orgResult] = await Promise.all([
     supabase
       .from("raffles")
-      .select("max_numero, qr_url, premio_imagen_url")
+      .select("max_numero, qr_url, premio_imagen_url, numeros_bendecidos")
       .eq("id", context.raffleId)
       .eq("organization_id", context.organizationId)
       .single(),
@@ -161,13 +161,50 @@ export async function updateRaffleConfig(_prev: RaffleConfigState, formData: For
     max_numero: maxNumero,
     qr_url: existingQrUrl,
     premio_imagen_url: existingPremioImagenUrl,
-  } = raffle as { max_numero: number; qr_url: string | null; premio_imagen_url: string | null };
+    numeros_bendecidos: existingBlessed,
+  } = raffle as {
+    max_numero: number;
+    qr_url: string | null;
+    premio_imagen_url: string | null;
+    numeros_bendecidos: number[] | null;
+  };
   const existingLogoUrl = (orgResult.data as { logo_url: string | null } | null)?.logo_url ?? null;
 
   const validated = validateRaffleConfigInput(values, maxNumero);
 
   if (!validated.ok) {
     return { status: "error", fieldErrors: validated.errors, values };
+  }
+
+  // Friendly twin of the guard_taken_blessed_numbers trigger (0019), which is
+  // the real enforcement: a blessed number someone already reserved or bought
+  // can't be removed, so say which one(s) instead of surfacing the raw DB error.
+  const removedBlessed = (existingBlessed ?? []).filter((n) => !validated.value.numerosBendecidos.includes(n));
+
+  if (removedBlessed.length > 0) {
+    const { data: taken, error: takenError } = await supabase
+      .from("numeros")
+      .select("numero")
+      .eq("raffle_id", context.raffleId)
+      .in("numero", removedBlessed)
+      .neq("estado", "disponible")
+      .order("numero");
+
+    if (takenError) {
+      console.error("[admin] taken blessed numbers lookup failed", { error: takenError.message });
+      return { status: "error", error: GENERIC_ERROR_MESSAGE, fieldErrors: {}, values };
+    }
+
+    if (taken && taken.length > 0) {
+      const list = taken.map((r) => r.numero).join(", ");
+      return {
+        status: "error",
+        fieldErrors: {
+          numerosBendecidos: `No puedes quitar ni cambiar ${list}: ya está reservado o vendido.`,
+        },
+        values,
+      };
+    }
   }
 
   const logoUpload = await uploadPublicImage(
