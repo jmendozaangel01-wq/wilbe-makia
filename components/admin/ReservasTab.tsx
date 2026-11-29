@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { formatCOP, formatNumero } from "@/lib/constants";
 import { confirmarPago, editarNumero, getComprobanteUrl, reasignarNumeros, rechazarReserva } from "@/app/admin/actions";
 import type { Reserva, ReservaEstado } from "./AdminDashboard";
+import { receiptKindFromPath } from "@/lib/storage/receipt-format";
 
 const STATUS_META: Record<ReservaEstado, { label: string; bg: string; color: string }> = {
   pendiente_pago: { label: "Pendiente", bg: "oklch(0.92 0.005 40)", color: "oklch(0.40 0.01 40)" },
@@ -338,6 +339,26 @@ function ReservaDetail({ reserva, onCloseDetail, onChanged, blessedNumbers, pric
             </div>
           ) : comprobanteError ? (
             <div style={{ color: "oklch(0.52 0.21 26)", fontSize: "13px" }}>{comprobanteError}</div>
+          ) : comprobanteUrl && receiptKindFromPath(reserva.comprobante_url ?? "") === "pdf" ? (
+            <a
+              href={comprobanteUrl}
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "10px 14px",
+                borderRadius: "8px",
+                border: "1px solid oklch(0.88 0.005 40)",
+                fontSize: "14px",
+                fontWeight: 600,
+                color: "inherit",
+                textDecoration: "none",
+              }}
+            >
+              📄 Ver comprobante (PDF)
+            </a>
           ) : comprobanteUrl ? (
             <a href={comprobanteUrl} target="_blank" rel="noreferrer">
               <img

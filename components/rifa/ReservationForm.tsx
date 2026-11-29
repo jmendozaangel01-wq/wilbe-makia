@@ -228,7 +228,7 @@ export default function ReservationForm({
             ref={fileInputRef}
             type="file"
             name="comprobante"
-            accept="image/*"
+            accept="image/*,.heic,.heif,application/pdf"
             className="hidden"
             onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
           />
@@ -236,7 +236,7 @@ export default function ReservationForm({
             <div className="text-gold font-bold">📎 {fileName}</div>
           ) : (
             <div className="text-gray">
-              Arrastra tu comprobante aquí o haz clic para subir una imagen
+              Arrastra tu comprobante aquí o haz clic para subir una foto o PDF
             </div>
           )}
         </div>
