@@ -7,7 +7,8 @@ import { sendComprobanteRecibidoEmail } from "@/lib/email";
 import { resolveOrganizationByHost } from "@/lib/tenant/resolve";
 import { selectHomeView } from "@/lib/tenant/home-view";
 import { MAX_CUSTOM_QTY, MIN_CUSTOM_QTY, type PaqueteTipo } from "@/lib/constants";
-import { hasValidImageSignature } from "@/lib/storage/image-signature";
+import { prepareReceipt } from "@/lib/storage/prepare-receipt";
+import { heicToJpeg } from "@/lib/storage/heic-to-jpeg";
 
 export type ReservationState =
   | { status: "idle" }
@@ -32,7 +33,10 @@ const GENERIC_ERROR_MESSAGE =
 const MARKETING_HOST_MESSAGE =
   "Esta es una demo: no se pueden hacer reservas reales aquí. Entra a la página de una rifa para comprar.";
 
-const INVALID_IMAGE_MESSAGE ="El comprobante debe ser una imagen.";
+const INVALID_RECEIPT_MESSAGE = "El comprobante debe ser una foto (JPG, PNG, WebP o HEIC) o un PDF.";
+
+const HEIC_CONVERSION_MESSAGE =
+  "No pudimos leer tu foto HEIC. Envíala como captura de pantalla, JPG o PDF.";
 
 export async function submitReservation(
   _prevState: ReservationState,
@@ -60,9 +64,9 @@ export async function submitReservation(
     return { status: "error", error: "El comprobante no puede pesar más de 8 MB." };
   }
 
-  if (!comprobante.type.startsWith("image/")) {
-    return { status: "error", error: INVALID_IMAGE_MESSAGE };
-  }
+  // No check on comprobante.type here: browsers report HEIC and some PDFs with
+  // an empty or generic type, and the byte signature checked below is the
+  // only trustworthy source anyway.
 
   // Host-based tenant resolution (design D6, same pattern as app/page.tsx /
   // app/layout.tsx). Required and load-bearing: submitReservation now calls
@@ -154,20 +158,26 @@ export async function submitReservation(
   // the upload, instead of letting the SDK read the File object twice.
   const comprobanteBuffer = await comprobante.arrayBuffer();
 
-  if (!hasValidImageSignature(comprobanteBuffer)) {
-    return { status: "error", error: INVALID_IMAGE_MESSAGE };
+  // Extension and Content-Type come from the detected format, never from the
+  // client's filename or declared type. HEIC is stored as JPEG.
+  const receipt = await prepareReceipt(comprobanteBuffer, heicToJpeg);
+
+  if (!receipt.ok) {
+    return {
+      status: "error",
+      error: receipt.reason === "conversion_failed" ? HEIC_CONVERSION_MESSAGE : INVALID_RECEIPT_MESSAGE,
+    };
   }
 
   let storagePath: string | undefined;
 
   try {
-    const extension = comprobante.name.split(".").pop() || "jpg";
-    storagePath = `${organizationId}/${randomUUID()}.${extension}`;
+    storagePath = `${organizationId}/${randomUUID()}.${receipt.extension}`;
 
     const { error: uploadError } = await supabase.storage
       .from("comprobantes")
-      .upload(storagePath, comprobanteBuffer, {
-        contentType: comprobante.type,
+      .upload(storagePath, receipt.bytes, {
+        contentType: receipt.contentType,
         upsert: false,
       });
 
